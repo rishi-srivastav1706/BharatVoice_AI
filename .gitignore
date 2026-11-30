@@ -1,0 +1,19 @@
+# Virtual environment
+venv/
+BVenv/
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+
+# Testing
+.pytest_cache/
+.coverage
+
+# IDE
+.vscode/
+
+# Logs
+*.log
