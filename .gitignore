@@ -1,16 +1,15 @@
-# Virtual environment
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Virtual environments
 venv/
 BVenv/
-.env
 
 # Python
 __pycache__/
 *.py[cod]
-*.pyd
-
-# Testing
-.pytest_cache/
-.coverage
 
 # IDE
 .vscode/
