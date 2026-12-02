@@ -65,3 +65,32 @@ main {
   font-size: 14px;
   font-weight: 600;
 }
+
+
+.recording-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.recording-controls button {
+  padding: 12px 20px;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  background-color: #173b65;
+  color: white;
+}
+
+.recording-controls button:hover:not(:disabled) {
+  background-color: #24558a;
+}
+
+.recording-controls button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

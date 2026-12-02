@@ -20,7 +20,7 @@ def transcribe_audio(audio_path: str):
         raise FileNotFoundError(
             f"Audio file not found: {audio_path}"
         )
-    allowed_extensions = {".wav", ".mp3", ".ogg", ".flac"}
+    allowed_extensions = {".wav", ".mp3", ".ogg", ".flac", ".webm"}
 
     file_extension = Path(audio_path).suffix.lower()
 

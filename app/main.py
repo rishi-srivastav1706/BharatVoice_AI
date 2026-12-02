@@ -47,7 +47,7 @@ async def transcribe(file: UploadFile = File(...)):
 
     file_extension = Path(file.filename).suffix.lower()
 
-    allowed_extensions = {".wav", ".mp3", ".ogg", ".flac"}
+    allowed_extensions = {".wav", ".mp3", ".ogg", ".flac",".webm"}
 
     if file_extension not in allowed_extensions:
         raise HTTPException(
