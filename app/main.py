@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from app.services.speech_to_text import transcribe_audio
 from pathlib import Path
 
@@ -12,6 +13,13 @@ app = FastAPI(
     title="BharatVoice AI",
     description="A multilingual Indian voice AI assistant",
     version="0.1.0"
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 @app.get("/")
