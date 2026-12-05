@@ -1,3 +1,8 @@
+
+/* ================================
+   Global Layout
+================================ */
+
 .app {
   min-height: 100vh;
   padding: 40px 20px;
@@ -26,6 +31,10 @@ main {
   margin: 0 auto;
 }
 
+/* ================================
+   Speech to Text
+================================ */
+
 .upload-section {
   background-color: white;
   padding: 30px;
@@ -42,37 +51,48 @@ main {
   color: #64748b;
 }
 
-.result-section {
-  margin-top: 30px;
-  padding: 20px;
-  background-color: #f8fafc;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
+.file-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
-.result-section h2 {
-  font-size: 20px;
-  color: #173b65;
+.file-upload input[type='file'] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
 }
 
-.result-section p {
-  color: #334155;
-  line-height: 1.6;
-}
-.loading-message {
-  margin-top: 12px;
-  color: #2563eb;
+.file-upload button {
+  padding: 12px 20px;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
   font-size: 14px;
   font-weight: 600;
+  background-color: #173b65;
+  color: white;
 }
 
+.file-upload button:hover:not(:disabled) {
+  background-color: #24558a;
+}
+
+.file-upload button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 
 .recording-controls {
   display: flex;
   justify-content: center;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 8px;
 }
 
 .recording-controls button {
@@ -95,8 +115,44 @@ main {
   cursor: not-allowed;
 }
 
+.result-section {
+  margin-top: 30px;
+  padding: 20px;
+  background-color: #f8fafc;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+}
 
-/* Text to Speech Section */
+.result-section h2 {
+  font-size: 20px;
+  color: #173b65;
+}
+
+.result-section p {
+  color: #334155;
+  line-height: 1.6;
+}
+
+/* ================================
+   Loading and Error Messages
+================================ */
+
+.loading-message {
+  margin-top: 12px;
+  color: #2563eb !important;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.error-message {
+  color: #dc2626 !important;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* ================================
+   Text to Speech
+================================ */
 
 .tts-section {
   margin-top: 25px;
@@ -158,14 +214,9 @@ main {
   margin-top: 20px;
 }
 
-.error-message {
-  color: #dc2626 !important;
-  font-size: 14px;
-}
-
-
-
-/* Chat Interface */
+/* ================================
+   Chat Interface
+================================ */
 
 .chat-section {
   margin-top: 25px;
@@ -220,33 +271,303 @@ main {
   color: #14532d;
 }
 
-.chat-input-area textarea {
+/* ================================
+   ChatGPT-Style Message Composer
+================================ */
+
+.chat-input-area {
+  width: 100%;
+}
+
+.chat-composer {
   width: 100%;
   box-sizing: border-box;
-  padding: 14px;
+  padding: 12px 14px 10px;
+  background-color: #ffffff;
   border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  border-radius: 22px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.chat-composer:focus-within {
+  border-color: #94a3b8;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.08);
+}
+
+.chat-composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 180px;
+  box-sizing: border-box;
+  padding: 8px 4px;
+  border: none;
+  outline: none;
+  resize: vertical;
+  background: transparent;
+  color: #1e293b;
   font-family: Arial, sans-serif;
   font-size: 15px;
-  resize: vertical;
+  line-height: 1.5;
 }
 
-.chat-input-area button {
-  margin-top: 12px;
-  padding: 12px 24px;
-  background-color: #173b65;
-  color: white;
-  border: none;
-  border-radius: 8px;
-  font-weight: 600;
-  cursor: pointer;
+.chat-composer textarea::placeholder {
+  color: #94a3b8;
 }
 
-.chat-input-area button:hover:not(:disabled) {
-  background-color: #24558a;
-}
-
-.chat-input-area button:disabled {
-  opacity: 0.5;
+.chat-composer textarea:disabled {
   cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.composer-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  margin-top: 4px;
+}
+
+.composer-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.composer-hint {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.recording-label {
+  color: #dc2626;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.voice-timer {
+  color: #dc2626;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.composer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+/* Microphone and Send Buttons */
+
+.composer-icon-button {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.microphone-button {
+  background-color: #f1f5f9;
+  color: #334155;
+}
+
+.microphone-button:hover:not(:disabled) {
+  background-color: #e2e8f0;
+}
+
+.microphone-button.recording {
+  background-color: #fee2e2;
+  color: #dc2626;
+  animation: microphone-pulse 1.5s infinite;
+}
+
+.microphone-button.recording:hover:not(:disabled) {
+  background-color: #fecaca;
+}
+
+.send-button {
+  background-color: #173b65;
+  color: #ffffff;
+}
+
+.send-button:hover:not(:disabled) {
+  background-color: #24558a;
+  transform: scale(1.05);
+}
+
+.composer-icon-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+  animation: none;
+}
+
+.composer-icon-button:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+/* ================================
+   Voice Recording Waveform
+================================ */
+
+.voice-waveform {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.voice-waveform span {
+  width: 3px;
+  height: 6px;
+  border-radius: 5px;
+  background-color: #dc2626;
+  animation: waveform-animation 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes waveform-animation {
+  from {
+    height: 5px;
+  }
+
+  to {
+    height: 20px;
+  }
+}
+
+/* ================================
+   Microphone Recording Animation
+================================ */
+
+@keyframes microphone-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.15);
+  }
+
+  50% {
+    box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.08);
+  }
+}
+
+/* ================================
+   Processing Spinner
+================================ */
+
+.voice-spinner {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  border: 2px solid #cbd5e1;
+  border-top-color: #173b65;
+  border-radius: 50%;
+  animation: voice-spin 0.8s linear infinite;
+}
+
+@keyframes voice-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ================================
+   Responsive Design
+================================ */
+
+@media (max-width: 600px) {
+  .app {
+    padding: 25px 12px;
+  }
+
+  header h1 {
+    font-size: 29px;
+  }
+
+  .upload-section,
+  .tts-section,
+  .chat-section {
+    padding: 20px;
+  }
+
+  .chat-message {
+    max-width: 95%;
+  }
+
+  .composer-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .recording-controls {
+    flex-direction: column;
+  }
+
+  .recording-controls button {
+    width: 100%;
+  }
+
+  .chat-composer {
+    padding: 10px 11px;
+    border-radius: 19px;
+  }
+
+  .composer-icon-button {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+  }
+
+  .composer-actions {
+    gap: 6px;
+  }
+
+  .composer-bottom {
+    gap: 6px;
+  }
+
+  .composer-status {
+    gap: 5px;
+    font-size: 11px;
+  }
+}
+
+/* ================================
+   Reduced Motion Accessibility
+================================ */
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-waveform span,
+  .microphone-button.recording,
+  .voice-spinner {
+    animation: none;
+  }
+
+  .composer-icon-button,
+  .chat-composer {
+    transition: none;
+  }
 }

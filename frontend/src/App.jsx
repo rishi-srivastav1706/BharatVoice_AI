@@ -1,26 +1,90 @@
+
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 
+const API_BASE_URL = 'http://127.0.0.1:8000'
+
+function getMicrophoneError(error) {
+  if (error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError') {
+    return 'Microphone permission was denied. Allow microphone access in your browser settings and try again.'
+  }
+
+  if (error?.name === 'NotFoundError' || error?.name === 'DevicesNotFoundError') {
+    return 'No microphone was found. Connect a microphone and try again.'
+  }
+
+  if (error?.name === 'NotReadableError' || error?.name === 'TrackStartError') {
+    return 'Your microphone is being used by another application or is unavailable.'
+  }
+
+  if (error?.name === 'SecurityError') {
+    return 'Microphone access requires a secure connection. Use localhost or HTTPS.'
+  }
+
+  return error?.message || 'Unable to access your microphone.'
+}
+
+function getSupportedRecordingMimeType() {
+  if (typeof MediaRecorder === 'undefined') {
+    throw new Error('Audio recording is not supported in this browser.')
+  }
+
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ]
+
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || ''
+}
+
+function getAudioExtension(mimeType) {
+  if (mimeType.includes('mp4')) return 'm4a'
+  if (mimeType.includes('ogg')) return 'ogg'
+  if (mimeType.includes('wav')) return 'wav'
+  return 'webm'
+}
+
+function base64ToAudioBlob(base64Audio, mimeType = 'audio/wav') {
+  const binaryString = atob(base64Audio)
+  const bytes = new Uint8Array(binaryString.length)
+
+  for (let index = 0; index < binaryString.length; index += 1) {
+    bytes[index] = binaryString.charCodeAt(index)
+  }
+
+  return new Blob([bytes], { type: mimeType })
+}
+
+function formatTime(totalSeconds) {
+  const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0')
+  const seconds = String(totalSeconds % 60).padStart(2, '0')
+  return `${minutes}:${seconds}`
+}
 
 function App() {
   const [audioFile, setAudioFile] = useState(null)
   const [transcript, setTranscript] = useState('')
   const [language, setLanguage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
+
   const [isRecording, setIsRecording] = useState(false)
   const [recordingTime, setRecordingTime] = useState(0)
+
   const [ttsText, setTtsText] = useState('')
   const [isSpeaking, setIsSpeaking] = useState(false)
   const [ttsError, setTtsError] = useState('')
   const [audioUrl, setAudioUrl] = useState('')
+
   const [chatMessage, setChatMessage] = useState('')
   const [chatHistory, setChatHistory] = useState([])
   const [isChatLoading, setIsChatLoading] = useState(false)
   const [chatError, setChatError] = useState('')
-  const [isVoiceChatLoading, setIsVoiceChatLoading] = useState(false)
-  const [voiceMessageFile, setVoiceMessageFile] = useState(null)
-  const [isVoiceRecording, setIsVoiceRecording] = useState(false)
 
+  const [isVoiceChatLoading, setIsVoiceChatLoading] = useState(false)
+  const [isVoiceRecording, setIsVoiceRecording] = useState(false)
+  const [voiceRecordingTime, setVoiceRecordingTime] = useState(0)
 
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
@@ -31,85 +95,79 @@ function App() {
   const voiceRecorderRef = useRef(null)
   const voiceChunksRef = useRef([])
   const voiceStreamRef = useRef(null)
+  const voiceTimerRef = useRef(null)
+  const voiceRecordingStartTimeRef = useRef(null)
+
+  const stopTimer = (timerRef) => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+  }
+
+  const stopMicrophoneStream = (streamRefToStop) => {
+    streamRefToStop.current?.getTracks().forEach((track) => track.stop())
+    streamRefToStop.current = null
+  }
 
   useEffect(() => {
     return () => {
-      // Stop the active recording
-      if (
-        mediaRecorderRef.current &&
-        mediaRecorderRef.current.state !== 'inactive'
-      ) {
+      stopTimer(timerRef)
+      stopTimer(voiceTimerRef)
+
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.onstop = null
         mediaRecorderRef.current.stop()
       }
 
-      // Stop the timer
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-        timerRef.current = null
-      }
-
-      // Release microphone resources
-      streamRef.current?.getTracks().forEach((track) => track.stop())
-      if (
-        voiceRecorderRef.current &&
-        voiceRecorderRef.current.state !== 'inactive'
-      ) {
+      if (voiceRecorderRef.current && voiceRecorderRef.current.state !== 'inactive') {
         voiceRecorderRef.current.onstop = null
         voiceRecorderRef.current.stop()
       }
 
-      voiceStreamRef.current?.getTracks().forEach((track) => track.stop())
-      
-      if (audioUrl) {
-        URL.revokeObjectURL(audioUrl)
-      }
+      stopMicrophoneStream(streamRef)
+      stopMicrophoneStream(voiceStreamRef)
     }
   }, [])
 
   useEffect(() => {
     return () => {
-      if (audioUrl) {
-        URL.revokeObjectURL(audioUrl)
-      }
+      if (audioUrl) URL.revokeObjectURL(audioUrl)
     }
   }, [audioUrl])
 
   const handleTranscribe = async () => {
-    if (!audioFile) {
-      alert('Please select an audio file first.')
-      return
-    }
+    if (!audioFile || isLoading) return
 
     const formData = new FormData()
     formData.append('file', audioFile)
 
     setIsLoading(true)
+    setTranscript('')
+    setLanguage('')
+
     try {
-      const response = await fetch('http://127.0.0.1:8000/transcribe', {
+      const response = await fetch(`${API_BASE_URL}/transcribe`, {
         method: 'POST',
         body: formData,
       })
 
       const data = await response.json()
 
-      if (!response.ok) {
-        throw new Error(data.detail || 'Transcription failed.')
-      }
+      if (!response.ok) throw new Error(data.detail || 'Transcription failed.')
 
-      setTranscript(data.transcript)
-      setLanguage(data.language_code)
-
+      setTranscript(data.transcript || '')
+      setLanguage(data.language_code || '')
     } catch (error) {
       console.error('Transcription error:', error)
-      alert(error.message)
-    }finally{
+      alert(error.message || 'Unable to transcribe your audio.')
+    } finally {
       setIsLoading(false)
     }
   }
 
   const handleSpeak = async () => {
-    if (!ttsText.trim()) {
+    if (!ttsText.trim() || isSpeaking) {
       setTtsError('Please enter some text first.')
       return
     }
@@ -119,46 +177,26 @@ function App() {
 
     try {
       const params = new URLSearchParams({
-        text: ttsText,
+        text: ttsText.trim(),
         language_code: 'en-IN',
       })
 
       const response = await fetch(
-        `http://127.0.0.1:8000/speak?${params.toString()}`,
-        {
-          method: 'POST',
-        }
+        `${API_BASE_URL}/speak?${params.toString()}`,
+        { method: 'POST' }
       )
 
       const data = await response.json()
 
-      if (!response.ok) {
-        throw new Error(data.detail || 'Speech generation failed.')
-      }
+      if (!response.ok) throw new Error(data.detail || 'Speech generation failed.')
 
-      const binaryString = atob(data.audio)
-      const bytes = new Uint8Array(binaryString.length)
-
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i)
-      }
-
-      const audioBlob = new Blob([bytes], {
-        type: 'audio/wav',
-      })
-
+      const audioBlob = base64ToAudioBlob(data.audio)
       const newAudioUrl = URL.createObjectURL(audioBlob)
 
-      setAudioUrl((previousUrl) => {
-        if (previousUrl) {
-          URL.revokeObjectURL(previousUrl)
-        }
-        return newAudioUrl
-      })
+      setAudioUrl(newAudioUrl)
 
       const audio = new Audio(newAudioUrl)
       await audio.play()
-
     } catch (error) {
       console.error('Text-to-speech error:', error)
       setTtsError(error.message || 'Unable to generate speech.')
@@ -167,13 +205,30 @@ function App() {
     }
   }
 
+  const playResponseAudio = async (base64Audio) => {
+    const audioBlob = base64ToAudioBlob(base64Audio)
+    const responseAudioUrl = URL.createObjectURL(audioBlob)
+    const audio = new Audio(responseAudioUrl)
+
+    audio.onended = () => URL.revokeObjectURL(responseAudioUrl)
+    audio.onerror = () => URL.revokeObjectURL(responseAudioUrl)
+
+    try {
+      await audio.play()
+    } catch (error) {
+      URL.revokeObjectURL(responseAudioUrl)
+      throw error
+    }
+  }
 
   const handleChat = async () => {
-    if (!chatMessage.trim() || isChatLoading) {
+    const userMessage = chatMessage.trim()
+
+    if (!userMessage || isChatLoading || isVoiceChatLoading || isVoiceRecording) {
       return
     }
 
-    const userMessage = chatMessage.trim()
+    const previousHistory = chatHistory.slice(-20)
 
     setChatMessage('')
     setChatError('')
@@ -185,48 +240,26 @@ function App() {
     ])
 
     try {
-      const response = await fetch('http://127.0.0.1:8000/chat', {
+      const response = await fetch(`${API_BASE_URL}/chat`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: userMessage,
           language_code: 'en-IN',
-          history: chatHistory.slice(-20),
+          history: previousHistory,
         }),
       })
 
       const data = await response.json()
 
-      if (!response.ok) {
-        throw new Error(data.detail || 'Chat request failed.')
-      }
+      if (!response.ok) throw new Error(data.detail || 'Chat request failed.')
 
       setChatHistory((previous) => [
         ...previous,
         { role: 'assistant', content: data.response },
       ])
 
-      const binaryString = atob(data.audio)
-      const bytes = new Uint8Array(binaryString.length)
-
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i)
-      }
-
-      const audioBlob = new Blob([bytes], {
-        type: 'audio/wav',
-      })
-
-      const audioUrl = URL.createObjectURL(audioBlob)
-      const audio = new Audio(audioUrl)
-
-      audio.onended = () => URL.revokeObjectURL(audioUrl)
-      audio.onerror = () => URL.revokeObjectURL(audioUrl)
-
-      await audio.play()
-
+      await playResponseAudio(data.audio)
     } catch (error) {
       console.error('Chat error:', error)
       setChatError(error.message || 'Unable to process your message.')
@@ -235,37 +268,34 @@ function App() {
     }
   }
 
-
-
-  const handleVoiceChat = async () => {
-    if (!voiceMessageFile || isVoiceChatLoading || isChatLoading) {
-      return
-    }
+  const handleVoiceChat = async (recordedFile) => {
+    if (!recordedFile || isVoiceChatLoading || isChatLoading) return
 
     setIsVoiceChatLoading(true)
     setChatError('')
 
     try {
       const formData = new FormData()
-      formData.append('file', voiceMessageFile)
+      formData.append('file', recordedFile)
 
-      const transcriptionResponse = await fetch(
-        'http://127.0.0.1:8000/transcribe',
-        {
-          method: 'POST',
-          body: formData,
-        }
-      )
+      const transcriptionResponse = await fetch(`${API_BASE_URL}/transcribe`, {
+        method: 'POST',
+        body: formData,
+      })
 
       const transcriptionData = await transcriptionResponse.json()
 
       if (!transcriptionResponse.ok) {
-        throw new Error(
-          transcriptionData.detail || 'Transcription failed.'
-        )
+        throw new Error(transcriptionData.detail || 'Voice transcription failed.')
       }
 
-      const userMessage = transcriptionData.transcript
+      const userMessage = (transcriptionData.transcript || '').trim()
+
+      if (!userMessage) {
+        throw new Error('No speech was detected. Please try recording again.')
+      }
+
+      const previousHistory = chatHistory.slice(-20)
 
       setTranscript(userMessage)
       setLanguage(transcriptionData.language_code || '')
@@ -275,27 +305,20 @@ function App() {
         { role: 'user', content: userMessage },
       ])
 
-      const chatResponse = await fetch(
-        'http://127.0.0.1:8000/chat',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            message: userMessage,
-            language_code: 'en-IN',
-            history: chatHistory.slice(-20),
-          }),
-        }
-      )
+      const chatResponse = await fetch(`${API_BASE_URL}/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: userMessage,
+          language_code: 'en-IN',
+          history: previousHistory,
+        }),
+      })
 
       const chatData = await chatResponse.json()
 
       if (!chatResponse.ok) {
-        throw new Error(
-          chatData.detail || 'Response generation failed.'
-        )
+        throw new Error(chatData.detail || 'Response generation failed.')
       }
 
       setChatHistory((previous) => [
@@ -303,190 +326,172 @@ function App() {
         { role: 'assistant', content: chatData.response },
       ])
 
-      const binaryString = atob(chatData.audio)
-      const bytes = new Uint8Array(binaryString.length)
-
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i)
-      }
-
-      const audioBlob = new Blob([bytes], {
-        type: 'audio/wav',
-      })
-
-      const audioUrl = URL.createObjectURL(audioBlob)
-      const audio = new Audio(audioUrl)
-
-      audio.onended = () => URL.revokeObjectURL(audioUrl)
-      audio.onerror = () => URL.revokeObjectURL(audioUrl)
-
-      await audio.play()
-
-      setVoiceMessageFile(null)
-
+      await playResponseAudio(chatData.audio)
     } catch (error) {
       console.error('Voice chat error:', error)
-      setChatError(
-        error.message || 'Unable to process your voice message.'
-      )
+      setChatError(error.message || 'Unable to process your voice message.')
     } finally {
       setIsVoiceChatLoading(false)
     }
   }
 
-
-
-  
   const handleStartRecording = async () => {
+    if (isRecording || isLoading) return
+
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error('Microphone access is not supported in this browser.')
       }
 
-      const mimeType = 'audio/webm;codecs=opus'
+      const mimeType = getSupportedRecordingMimeType()
 
-      if (!MediaRecorder.isTypeSupported(mimeType)) {
-        throw new Error('WebM audio recording is not supported.')
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-      })
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
 
       streamRef.current = stream
       audioChunksRef.current = []
 
-      const mediaRecorder = new MediaRecorder(stream, {
-        mimeType,
-      })
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      mediaRecorderRef.current = recorder
 
-      mediaRecorderRef.current = mediaRecorder
-
-      mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data)
-        }
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) audioChunksRef.current.push(event.data)
       }
+
+      recorder.onstop = () => {
+        const actualMimeType = recorder.mimeType || 'audio/webm'
+        const audioBlob = new Blob(audioChunksRef.current, { type: actualMimeType })
+        const extension = getAudioExtension(actualMimeType)
+
+        const recordedFile = new File(
+          [audioBlob],
+          `recording-${Date.now()}.${extension}`,
+          { type: actualMimeType }
+        )
+
+        setAudioFile(recordedFile)
+        setTranscript('')
+        setLanguage('')
+
+        stopMicrophoneStream(streamRef)
+        mediaRecorderRef.current = null
+        audioChunksRef.current = []
+      }
+
+      recorder.start()
 
       setRecordingTime(0)
       recordingStartTimeRef.current = Date.now()
-
-      mediaRecorder.start()
-
       setIsRecording(true)
 
+      stopTimer(timerRef)
+
       timerRef.current = setInterval(() => {
-        const elapsedTime = Math.floor(
-          (Date.now() - recordingStartTimeRef.current) / 1000
-        )
-        setRecordingTime((previousTime) => previousTime + 1)
-      }, 1000)
-
+        const elapsed = Math.floor((Date.now() - recordingStartTimeRef.current) / 1000)
+        setRecordingTime(elapsed)
+      }, 250)
     } catch (error) {
-      console.error('Recording error:', error)
-
-      streamRef.current?.getTracks().forEach((track) => track.stop())
-      streamRef.current = null
-
-      alert(error.message || 'Unable to access microphone.')
+      console.error('Speech-to-text recording error:', error)
+      stopMicrophoneStream(streamRef)
+      setIsRecording(false)
+      alert(getMicrophoneError(error))
     }
   }
 
+  const handleStopRecording = () => {
+    const recorder = mediaRecorderRef.current
+
+    if (!recorder || recorder.state !== 'recording') return
+
+    stopTimer(timerRef)
+    recorder.stop()
+    setIsRecording(false)
+  }
 
   const handleStartVoiceRecording = async () => {
+    if (isVoiceRecording || isVoiceChatLoading || isChatLoading || isRecording) return
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: true,
-      })
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Microphone access is not supported in this browser.')
+      }
+
+      const mimeType = getSupportedRecordingMimeType()
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
 
       voiceStreamRef.current = stream
       voiceChunksRef.current = []
 
-      const recorder = new MediaRecorder(stream)
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
       voiceRecorderRef.current = recorder
 
       recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          voiceChunksRef.current.push(event.data)
-        }
+        if (event.data.size > 0) voiceChunksRef.current.push(event.data)
       }
 
       recorder.onstop = () => {
-        const audioBlob = new Blob(voiceChunksRef.current, {
-          type: recorder.mimeType,
-        })
+        stopTimer(voiceTimerRef)
 
-        const file = new File(
+        const actualMimeType = recorder.mimeType || 'audio/webm'
+        const audioBlob = new Blob(voiceChunksRef.current, { type: actualMimeType })
+        const extension = getAudioExtension(actualMimeType)
+
+        const recordedFile = new File(
           [audioBlob],
-          `voice-message-${Date.now()}.webm`,
-          { type: recorder.mimeType }
+          `voice-message-${Date.now()}.${extension}`,
+          { type: actualMimeType }
         )
 
-        setVoiceMessageFile(file)
+        stopMicrophoneStream(voiceStreamRef)
+        voiceRecorderRef.current = null
+        voiceChunksRef.current = []
 
-        voiceStreamRef.current?.getTracks().forEach((track) => track.stop())
-        voiceStreamRef.current = null
+        if (recordedFile.size > 0) {
+          handleVoiceChat(recordedFile)
+        } else {
+          setChatError('No audio was recorded. Please try again.')
+        }
       }
 
       recorder.start()
+
+      setVoiceRecordingTime(0)
+      voiceRecordingStartTimeRef.current = Date.now()
       setIsVoiceRecording(true)
+      setChatError('')
+
+      stopTimer(voiceTimerRef)
+
+      voiceTimerRef.current = setInterval(() => {
+        const elapsed = Math.floor(
+          (Date.now() - voiceRecordingStartTimeRef.current) / 1000
+        )
+        setVoiceRecordingTime(elapsed)
+      }, 250)
     } catch (error) {
       console.error('Voice recording error:', error)
-      setChatError('Unable to access your microphone.')
+
+      stopTimer(voiceTimerRef)
+      stopMicrophoneStream(voiceStreamRef)
+
+      voiceRecorderRef.current = null
+      voiceChunksRef.current = []
+
+      setIsVoiceRecording(false)
+      setChatError(getMicrophoneError(error))
     }
   }
-
 
   const handleStopVoiceRecording = () => {
     const recorder = voiceRecorderRef.current
 
-    if (!recorder || recorder.state !== 'recording') {
-      return
-    }
+    if (!recorder || recorder.state !== 'recording') return
 
+    stopTimer(voiceTimerRef)
     recorder.stop()
     setIsVoiceRecording(false)
   }
 
-
-  const handleStopRecording = () => {
-    const mediaRecorder = mediaRecorderRef.current
-
-    if (!mediaRecorder || mediaRecorder.state !== 'recording') {
-      return
-    }
-
-    mediaRecorder.onstop = () => {
-      const audioBlob = new Blob(audioChunksRef.current, {
-        type: 'audio/webm',
-      })
-
-      const recordedFile = new File(
-        [audioBlob],
-        `recording-${Date.now()}.webm`,
-        { type: 'audio/webm' }
-      )
-
-      setAudioFile(recordedFile)
-      console.log('Recorded file:', recordedFile)
-      setTranscript('')
-      setLanguage('')
-
-      streamRef.current?.getTracks().forEach((track) => track.stop())
-      streamRef.current = null
-      mediaRecorderRef.current = null
-      audioChunksRef.current = []
-    }
-
-    if (timerRef.current) {
-      clearInterval(timerRef.current)
-      timerRef.current = null
-    }
-
-    mediaRecorder.stop()
-    setIsRecording(false)
-  }
-
+  const composerDisabled = isChatLoading || isVoiceChatLoading
 
   return (
     <div className="app">
@@ -501,29 +506,19 @@ function App() {
           <p>Upload an audio file to convert speech into text.</p>
 
           <div className="file-upload">
-
             <div className="recording-controls">
-              <button
-                type="button"
-                onClick={handleStartRecording}
-                disabled={isRecording || isLoading}
-              >
+              <button type="button" onClick={handleStartRecording} disabled={isRecording || isLoading}>
                 Start Recording
               </button>
 
-              <button
-                type="button"
-                onClick={handleStopRecording}
-                disabled={!isRecording || isLoading}
-              >
+              <button type="button" onClick={handleStopRecording} disabled={!isRecording || isLoading}>
                 Stop Recording
               </button>
             </div>
 
             {isRecording && (
               <p className="loading-message">
-                Recording in progress: {String(Math.floor(recordingTime / 60)).padStart(2, '0')}:
-                {String(recordingTime % 60).padStart(2, '0')}
+                Recording in progress: {formatTime(recordingTime)}
                 <br />
                 Speak into your microphone...
               </p>
@@ -531,42 +526,33 @@ function App() {
 
             <input
               type="file"
-              accept=".wav,.mp3,.ogg,.flac,.webm"
+              accept=".wav,.mp3,.ogg,.flac,.webm,.m4a,.aac"
               disabled={isLoading || isRecording}
               onChange={(event) => {
-                setAudioFile(event.target.files[0])
-                setTranscript('') 
+                setAudioFile(event.target.files?.[0] || null)
+                setTranscript('')
                 setLanguage('')
               }}
             />
-            {audioFile && (
-              <p>Selected file: {audioFile.name}</p>
-            )}
-            <button 
-              type="button" 
-              onClick={handleTranscribe}
-              disabled={!audioFile || isLoading || isRecording}
-            >
+
+            {audioFile && <p>Selected file: {audioFile.name}</p>}
+
+            <button type="button" onClick={handleTranscribe} disabled={!audioFile || isLoading || isRecording}>
               {isLoading ? 'Transcribing...' : 'Transcribe Audio'}
             </button>
+
             {isLoading && (
-              <p className="loading-message">
-                Processing your audio. Please wait...
-              </p>
+              <p className="loading-message">Processing your audio. Please wait...</p>
             )}
           </div>
+
           <div className="result-section">
             <h2>Transcription Result</h2>
-
-            {transcript && (
-              <p>{transcript}</p>
-            )}
-
-            {language && (
-              <p>Detected Language: {language}</p>
-            )}
+            {transcript && <p>{transcript}</p>}
+            {language && <p>Detected Language: {language}</p>}
           </div>
         </section>
+
         <section className="tts-section">
           <h2>Text to Speech</h2>
           <p>Enter text and let BharatVoice AI speak it aloud.</p>
@@ -579,27 +565,17 @@ function App() {
             rows={5}
           />
 
-          <button
-            type="button"
-            onClick={handleSpeak}
-            disabled={isSpeaking || !ttsText.trim()}
-          >
+          <button type="button" onClick={handleSpeak} disabled={isSpeaking || !ttsText.trim()}>
             {isSpeaking ? 'Generating Speech...' : 'Speak'}
           </button>
 
           {isSpeaking && (
-            <p className="loading-message">
-              Generating your audio. Please wait...
-            </p>
+            <p className="loading-message">Generating your audio. Please wait...</p>
           )}
 
-          {ttsError && (
-            <p className="error-message">{ttsError}</p>
-          )}
+          {ttsError && <p className="error-message">{ttsError}</p>}
 
-          {audioUrl && (
-            <audio controls src={audioUrl} />
-          )}
+          {audioUrl && <audio controls src={audioUrl} />}
         </section>
 
         <section className="chat-section">
@@ -608,73 +584,239 @@ function App() {
 
           <div className="chat-messages">
             {chatHistory.map((message, index) => (
-              <div
-                key={index}
-                className={`chat-message ${message.role}`}
-              >
+              <div key={index} className={`chat-message ${message.role}`}>
                 <strong>
                   {message.role === 'user' ? 'You' : 'BharatVoice AI'}
                 </strong>
-
                 <p>{message.content}</p>
               </div>
             ))}
 
-            {isChatLoading && (
-              <p className="loading-message">
-                BharatVoice is thinking...
-              </p>
+            {(isChatLoading || isVoiceChatLoading) && (
+              <p className="loading-message">BharatVoice is thinking...</p>
             )}
           </div>
 
-          <div className="chat-input-area">
+          {/* ChatGPT-style message composer */}
+          <div
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              border: '1px solid #cbd5e1',
+              borderRadius: '22px',
+              padding: '10px 12px',
+              background: '#ffffff',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.04)',
+            }}
+          >
             <textarea
-              rows={3}
-              placeholder="Type your message here..."
+              rows={2}
+              placeholder={
+                isVoiceRecording
+                  ? 'Listening... speak now'
+                  : 'Message BharatVoice...'
+              }
               value={chatMessage}
               onChange={(event) => setChatMessage(event.target.value)}
-              disabled={isChatLoading}
+              disabled={composerDisabled || isVoiceRecording}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault()
+                  handleChat()
+                }
+              }}
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                border: 'none',
+                outline: 'none',
+                boxShadow: 'none',
+                resize: 'none',
+                padding: '8px 4px',
+                margin: 0,
+                background: 'transparent',
+                fontSize: '15px',
+                minHeight: '48px',
+              }}
             />
-            <p>
-              {audioFile ? `Audio ready: ${audioFile.name}` : 'No audio file selected'}
-            </p>
-            <button
-              type="button"
-              onClick={handleStartVoiceRecording}
-              disabled={isVoiceChatLoading || isChatLoading || voiceRecorderRef.current?.state === 'recording'}
-            >
-              Start Voice Recording
-            </button>
 
-            <button
-              type="button"
-              onClick={handleStopVoiceRecording}
-              disabled={voiceRecorderRef.current?.state !== 'recording'}
+            {isVoiceRecording && (
+              <div
+                aria-live="polite"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '9px',
+                  padding: '4px 5px',
+                  color: '#dc2626',
+                  fontSize: '13px',
+                }}
+              >
+                <span
+                  style={{
+                    width: '9px',
+                    height: '9px',
+                    borderRadius: '50%',
+                    background: '#dc2626',
+                    display: 'inline-block',
+                  }}
+                />
+                Recording your voice
+                <strong>{formatTime(voiceRecordingTime)}</strong>
+              </div>
+            )}
+
+            {isVoiceChatLoading && (
+              <div
+                style={{
+                  padding: '4px 5px',
+                  color: '#64748b',
+                  fontSize: '13px',
+                }}
+                aria-live="polite"
+              >
+                BharatVoice is processing your voice...
+              </div>
+            )}
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: '9px',
+              }}
             >
-              Stop Voice Recording
-            </button>
-            <button
-              type="button"
-              onClick={handleVoiceChat}
-              disabled={!voiceMessageFile || isVoiceChatLoading || isChatLoading}
-            >
-              {isVoiceChatLoading ? 'Processing Voice...' : 'Send Voice Message'}
-            </button>
-            <button
-              type="button"
-              onClick={handleChat}
-              disabled={isChatLoading || !chatMessage.trim()}
-            >
-              {isChatLoading ? 'Thinking...' : 'Send Message'}
-            </button>
+              {/* Microphone button */}
+              <button
+                type="button"
+                onClick={
+                  isVoiceRecording
+                    ? handleStopVoiceRecording
+                    : handleStartVoiceRecording
+                }
+                disabled={composerDisabled || isRecording}
+                aria-label={
+                  isVoiceRecording ? 'Stop recording' : 'Start voice recording'
+                }
+                title={
+                  isVoiceRecording ? 'Stop recording and send' : 'Record voice message'
+                }
+                style={{
+                  width: '42px',
+                  height: '42px',
+                  minWidth: '42px',
+                  padding: 0,
+                  border: 'none',
+                  borderRadius: '50%',
+                  background: isVoiceRecording ? '#dc2626' : '#f1f5f9',
+                  color: isVoiceRecording ? '#ffffff' : '#334155',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: composerDisabled || isRecording ? 'not-allowed' : 'pointer',
+                  opacity: composerDisabled || isRecording ? 0.55 : 1,
+                  boxShadow: 'none',
+                }}
+              >
+                {isVoiceChatLoading ? (
+                  <span
+                    style={{
+                      width: '18px',
+                      height: '18px',
+                      border: '2px solid #94a3b8',
+                      borderTopColor: '#334155',
+                      borderRadius: '50%',
+                      display: 'inline-block',
+                      animation: 'bv-spin 0.8s linear infinite',
+                    }}
+                  />
+                ) : isVoiceRecording ? (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                ) : (
+                  <svg
+                    width="21"
+                    height="21"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="9" y="2" width="6" height="13" rx="3" />
+                    <path d="M5 10a7 7 0 0 0 14 0" />
+                    <path d="M12 17v5" />
+                    <path d="M8 22h8" />
+                  </svg>
+                )}
+              </button>
+
+              {/* Send button */}
+              <button
+                type="button"
+                onClick={handleChat}
+                disabled={composerDisabled || isVoiceRecording || !chatMessage.trim()}
+                aria-label="Send message"
+                title="Send message"
+                style={{
+                  width: '42px',
+                  height: '42px',
+                  minWidth: '42px',
+                  padding: 0,
+                  border: 'none',
+                  borderRadius: '50%',
+                  background: '#173b65',
+                  color: '#ffffff',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor:
+                    composerDisabled || isVoiceRecording || !chatMessage.trim()
+                      ? 'not-allowed'
+                      : 'pointer',
+                  opacity:
+                    composerDisabled || isVoiceRecording || !chatMessage.trim()
+                      ? 0.45
+                      : 1,
+                  boxShadow: 'none',
+                }}
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M22 2 11 13" />
+                  <path d="m22 2-7 20-4-9-9-4Z" />
+                </svg>
+              </button>
+            </div>
           </div>
 
-          {chatError && (
-            <p className="error-message">{chatError}</p>
-          )}
+          {chatError && <p className="error-message">{chatError}</p>}
         </section>
-
       </main>
+
+      <style>
+        {`
+          @keyframes bv-spin {
+            to { transform: rotate(360deg); }
+          }
+        `}
+      </style>
     </div>
   )
 }
