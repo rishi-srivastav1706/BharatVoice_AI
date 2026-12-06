@@ -40,6 +40,12 @@ def test_speak_success(client, monkeypatch):
 
     monkeypatch.setattr(
         main,
+        "translate_text",
+        lambda text, target_language_code: "Namaste",
+    )
+
+    monkeypatch.setattr(
+        main,
         "generate_speech",
         mock_generate_speech,
     )
@@ -63,6 +69,13 @@ def test_speak_success(client, monkeypatch):
 def test_speak_validation_error(client, monkeypatch):
     def mock_generate_speech(text, language_code):
         raise ValueError("Invalid speech input.")
+
+
+    monkeypatch.setattr(
+        main,
+        "translate_text",
+        lambda text, target_language_code: "Translated text",
+    )
 
     monkeypatch.setattr(
         main,
@@ -96,7 +109,8 @@ def test_speak_service_error(client, monkeypatch):
 
     assert response.status_code == 502
     assert response.json()["detail"] == (
-        "Text-to-speech service is currently unavailable."
+        "Text translation or speech generation "
+        "is currently unavailable."
     )
 
 
@@ -504,14 +518,16 @@ def test_voice_chat_runs_transcription_chat_and_tts(client, monkeypatch):
     assert response.status_code == 200
     data = response.json()
     assert data["transcript"] == "Namaste"
-    assert data["language_code"] == "hi-IN"
+    assert data["language_code"] == "en-IN"
+    assert data["detected_language_code"] == "hi-IN"
+
     assert data["response"].startswith("नमस्ते")
     assert data["format"] == "wav"
     assert base64.b64decode(data["audio"]) == b"voice-chat-audio"
     assert captured == {
         "message": "Namaste",
-        "language_code": "hi-IN",
-        "tts_language": "hi-IN",
+        "language_code": "en-IN",
+        "tts_language": "en-IN",
     }
 
 

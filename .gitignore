@@ -46,3 +46,8 @@ Thumbs.db
 
 # Generated multilingual evaluation results
 evaluation/results/
+
+
+# Local backup files
+*.backup
+*.bak

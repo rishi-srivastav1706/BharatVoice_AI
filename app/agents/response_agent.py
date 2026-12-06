@@ -6,11 +6,27 @@ from app.config import (
 from app.services.sarvam_client import get_sarvam_client
 
 
+LANGUAGE_NAMES = {
+    "en-IN": "English",
+    "hi-IN": "Hindi",
+    "bn-IN": "Bengali",
+    "gu-IN": "Gujarati",
+    "kn-IN": "Kannada",
+    "ml-IN": "Malayalam",
+    "mr-IN": "Marathi",
+    "od-IN": "Odia",
+    "pa-IN": "Punjabi",
+    "ta-IN": "Tamil",
+    "te-IN": "Telugu",
+}
+
+
 def generate_response(
     user_message: str,
     language_code: str = "en-IN",
     history: list = None,
 ) -> str:
+
     if not user_message or not user_message.strip():
         raise ValueError("User message cannot be empty.")
 
@@ -19,20 +35,42 @@ def generate_response(
             f"User message exceeds the {MAX_MESSAGE_LENGTH}-character limit."
         )
 
+    if language_code not in LANGUAGE_NAMES:
+        raise ValueError(
+            f"Unsupported language code: {language_code}"
+        )
+
+    target_language = LANGUAGE_NAMES[language_code]
+
     system_prompt = f"""
 You are BharatVoice AI, a helpful multilingual Indian voice assistant.
 
-The user's preferred language is {language_code}.
+MANDATORY RESPONSE LANGUAGE:
+The user's selected output language is {target_language}.
+Language code: {language_code}.
 
-Instructions:
-1. Respond in the user's preferred language.
-2. Keep responses natural and conversational.
-3. Use simple language that is easy to understand when spoken aloud.
-4. Avoid unnecessary formatting, markdown, and long explanations.
-5. Be accurate. Never invent facts when uncertain.
+Strict instructions:
+1. Every user-facing response MUST be written in {target_language}.
+2. The selected language is authoritative. Never change it based on the
+   language used in the user's message or conversation history.
+3. If the user asks whether you can speak another language, answer that
+   question in {target_language}. Do not switch to the language being asked about.
+4. If the user writes in English, Hindi, Telugu, Punjabi, or another language,
+   understand the message but respond in {target_language}.
+5. Conversation history provides context only. It must never override the
+   selected output language.
+6. Use the correct native script for the selected language.
+7. Keep responses natural, conversational, and suitable for spoken audio.
+8. Avoid unnecessary markdown and formatting.
+9. Never invent facts. Explain uncertainty honestly.
 """
 
-    messages = [{"role": "system", "content": system_prompt}]
+    messages = [
+        {
+            "role": "system",
+            "content": system_prompt,
+        }
+    ]
 
     for message in history or []:
         role = message.get("role")
