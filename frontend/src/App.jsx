@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 
-const API_BASE_URL = 'http://127.0.0.1:8000'
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000'
 
 function getMicrophoneError(error) {
   if (error?.name === 'NotAllowedError' || error?.name === 'PermissionDeniedError') {
@@ -78,6 +78,10 @@ function App() {
   const [audioUrl, setAudioUrl] = useState('')
 
   const [chatMessage, setChatMessage] = useState('')
+  const [selectedLanguage, setSelectedLanguage] = useState('en-IN')
+  const [conversationId, setConversationId] = useState(
+    () => window.localStorage.getItem('bharatvoice.conversationId') || ''
+  )
   const [chatHistory, setChatHistory] = useState([])
   const [isChatLoading, setIsChatLoading] = useState(false)
   const [chatError, setChatError] = useState('')
@@ -97,6 +101,7 @@ function App() {
   const voiceStreamRef = useRef(null)
   const voiceTimerRef = useRef(null)
   const voiceRecordingStartTimeRef = useRef(null)
+  const initialConversationIdRef = useRef(conversationId)
 
   const stopTimer = (timerRef) => {
     if (timerRef.current) {
@@ -135,6 +140,59 @@ function App() {
       if (audioUrl) URL.revokeObjectURL(audioUrl)
     }
   }, [audioUrl])
+
+  useEffect(() => {
+    if (conversationId) {
+      window.localStorage.setItem('bharatvoice.conversationId', conversationId)
+    } else {
+      window.localStorage.removeItem('bharatvoice.conversationId')
+    }
+  }, [conversationId])
+
+  useEffect(() => {
+    const savedConversationId = initialConversationIdRef.current
+    if (!savedConversationId) return undefined
+
+    let cancelled = false
+    fetch(`${API_BASE_URL}/conversations/${savedConversationId}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Saved conversation could not be loaded.')
+        return response.json()
+      })
+      .then((data) => {
+        if (!cancelled) {
+          setChatHistory(data.messages || [])
+          if (data.language_code) setSelectedLanguage(data.language_code)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setConversationId('')
+          setChatHistory([])
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const handleNewChat = async () => {
+    const previousConversationId = conversationId
+    setConversationId('')
+    setChatHistory([])
+    setChatMessage('')
+    setChatError('')
+    if (previousConversationId) {
+      try {
+        await fetch(`${API_BASE_URL}/conversations/${previousConversationId}`, {
+          method: 'DELETE',
+        })
+      } catch (error) {
+        console.error('Unable to delete previous conversation:', error)
+      }
+    }
+  }
 
   const handleTranscribe = async () => {
     if (!audioFile || isLoading) return
@@ -178,7 +236,7 @@ function App() {
     try {
       const params = new URLSearchParams({
         text: ttsText.trim(),
-        language_code: 'en-IN',
+        language_code: selectedLanguage,
       })
 
       const response = await fetch(
@@ -245,8 +303,9 @@ function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: userMessage,
-          language_code: 'en-IN',
+          language_code: selectedLanguage,
           history: previousHistory,
+          conversation_id: conversationId || null,
         }),
       })
 
@@ -254,6 +313,7 @@ function App() {
 
       if (!response.ok) throw new Error(data.detail || 'Chat request failed.')
 
+      if (data.conversation_id) setConversationId(data.conversation_id)
       setChatHistory((previous) => [
         ...previous,
         { role: 'assistant', content: data.response },
@@ -277,56 +337,30 @@ function App() {
     try {
       const formData = new FormData()
       formData.append('file', recordedFile)
+      formData.append('language_code', selectedLanguage)
+      if (conversationId) formData.append('conversation_id', conversationId)
 
-      const transcriptionResponse = await fetch(`${API_BASE_URL}/transcribe`, {
+      const response = await fetch(`${API_BASE_URL}/voice-chat`, {
         method: 'POST',
         body: formData,
       })
+      const data = await response.json()
 
-      const transcriptionData = await transcriptionResponse.json()
-
-      if (!transcriptionResponse.ok) {
-        throw new Error(transcriptionData.detail || 'Voice transcription failed.')
+      if (!response.ok) {
+        throw new Error(data.detail || 'Voice chat request failed.')
       }
 
-      const userMessage = (transcriptionData.transcript || '').trim()
-
-      if (!userMessage) {
-        throw new Error('No speech was detected. Please try recording again.')
-      }
-
-      const previousHistory = chatHistory.slice(-20)
-
-      setTranscript(userMessage)
-      setLanguage(transcriptionData.language_code || '')
+      setTranscript(data.transcript || '')
+      setLanguage(data.language_code || '')
+      if (data.conversation_id) setConversationId(data.conversation_id)
 
       setChatHistory((previous) => [
         ...previous,
-        { role: 'user', content: userMessage },
+        { role: 'user', content: data.transcript },
+        { role: 'assistant', content: data.response },
       ])
 
-      const chatResponse = await fetch(`${API_BASE_URL}/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: userMessage,
-          language_code: 'en-IN',
-          history: previousHistory,
-        }),
-      })
-
-      const chatData = await chatResponse.json()
-
-      if (!chatResponse.ok) {
-        throw new Error(chatData.detail || 'Response generation failed.')
-      }
-
-      setChatHistory((previous) => [
-        ...previous,
-        { role: 'assistant', content: chatData.response },
-      ])
-
-      await playResponseAudio(chatData.audio)
+      await playResponseAudio(data.audio)
     } catch (error) {
       console.error('Voice chat error:', error)
       setChatError(error.message || 'Unable to process your voice message.')
@@ -498,6 +532,26 @@ function App() {
       <header>
         <h1>BharatVoice AI</h1>
         <p>Your multilingual Indian voice assistant</p>
+        <div className="header-controls">
+          <label htmlFor="language-select">Response language</label>
+          <select
+            id="language-select"
+            value={selectedLanguage}
+            onChange={(event) => setSelectedLanguage(event.target.value)}
+          >
+            <option value="en-IN">English</option>
+            <option value="hi-IN">Hindi</option>
+            <option value="bn-IN">Bengali</option>
+            <option value="gu-IN">Gujarati</option>
+            <option value="kn-IN">Kannada</option>
+            <option value="ml-IN">Malayalam</option>
+            <option value="mr-IN">Marathi</option>
+            <option value="od-IN">Odia</option>
+            <option value="pa-IN">Punjabi</option>
+            <option value="ta-IN">Tamil</option>
+            <option value="te-IN">Telugu</option>
+          </select>
+        </div>
       </header>
 
       <main>
@@ -579,8 +633,15 @@ function App() {
         </section>
 
         <section className="chat-section">
-          <h2>Talk to BharatVoice AI</h2>
-          <p>Ask anything and BharatVoice will respond with voice.</p>
+          <div className="chat-heading">
+            <div>
+              <h2>Talk to BharatVoice AI</h2>
+              <p>Ask anything and BharatVoice will respond with voice.</p>
+            </div>
+            <button type="button" className="new-chat-button" onClick={handleNewChat}>
+              New chat
+            </button>
+          </div>
 
           <div className="chat-messages">
             {chatHistory.map((message, index) => (

@@ -424,3 +424,114 @@ def test_transcribe_service_error(client, monkeypatch):
         "Speech-to-text service is currently unavailable."
     )
 
+
+
+
+def test_chat_creates_and_persists_conversation(client, monkeypatch):
+    captured = {}
+
+    def mock_generate_response(user_message, language_code, history):
+        captured["history"] = history
+        return "Hello back!"
+
+    monkeypatch.setattr(main, "generate_response", mock_generate_response)
+    monkeypatch.setattr(main, "generate_speech", lambda **kwargs: b"wav-audio")
+
+    first = client.post("/chat", json={"message": "Hello"})
+    assert first.status_code == 200
+    conversation_id = first.json()["conversation_id"]
+    assert conversation_id
+
+    second = client.post(
+        "/chat",
+        json={
+            "message": "Do you remember?",
+            "conversation_id": conversation_id,
+        },
+    )
+    assert second.status_code == 200
+    assert captured["history"] == [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Hello back!"},
+    ]
+
+    saved = client.get(f"/conversations/{conversation_id}")
+    assert saved.status_code == 200
+    assert [item["role"] for item in saved.json()["messages"]] == [
+        "user", "assistant", "user", "assistant"
+    ]
+
+
+def test_chat_rejects_unknown_conversation(client, monkeypatch):
+    response = client.post(
+        "/chat",
+        json={
+            "message": "Hello",
+            "conversation_id": "00000000-0000-0000-0000-000000000001",
+        },
+    )
+    assert response.status_code == 404
+
+
+def test_voice_chat_runs_transcription_chat_and_tts(client, monkeypatch):
+    def mock_transcribe_audio(audio_path):
+        with open(audio_path, "rb") as audio_file:
+            assert audio_file.read() == b"fake-audio"
+        return {"transcript": "Namaste", "language_code": "hi-IN"}
+
+    monkeypatch.setattr(main, "transcribe_audio", mock_transcribe_audio)
+
+    captured = {}
+
+    def mock_generate_response(user_message, language_code, history):
+        captured["message"] = user_message
+        captured["language_code"] = language_code
+        return "नमस्ते! मैं आपकी कैसे मदद कर सकता हूँ?"
+
+    def mock_generate_speech(text, language_code):
+        captured["tts_language"] = language_code
+        return b"voice-chat-audio"
+
+    monkeypatch.setattr(main, "generate_response", mock_generate_response)
+    monkeypatch.setattr(main, "generate_speech", mock_generate_speech)
+
+    response = client.post(
+        "/voice-chat",
+        data={"language_code": "en-IN"},
+        files={"file": ("voice.wav", b"fake-audio", "audio/wav")},
+    )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["transcript"] == "Namaste"
+    assert data["language_code"] == "hi-IN"
+    assert data["response"].startswith("नमस्ते")
+    assert data["format"] == "wav"
+    assert base64.b64decode(data["audio"]) == b"voice-chat-audio"
+    assert captured == {
+        "message": "Namaste",
+        "language_code": "hi-IN",
+        "tts_language": "hi-IN",
+    }
+
+
+def test_delete_conversation(client, monkeypatch):
+    monkeypatch.setattr(main, "generate_response", lambda **kwargs: "Reply")
+    monkeypatch.setattr(main, "generate_speech", lambda **kwargs: b"audio")
+
+    created = client.post("/chat", json={"message": "Hello"})
+    conversation_id = created.json()["conversation_id"]
+
+    deleted = client.delete(f"/conversations/{conversation_id}")
+    assert deleted.status_code == 200
+    assert deleted.json()["status"] == "deleted"
+    assert client.get(f"/conversations/{conversation_id}").status_code == 404
+
+
+def test_readiness_endpoint(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ready",
+        "database": "connected",
+    }

@@ -1,29 +1,48 @@
-
-# Environment variables
+# Secrets and environment files
 .env
 .env.*
 !.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+build/
+dist/
+*.egg-info/
 
 # Virtual environments
 venv/
 BVenv/
 .venv/
 
-# Python cache
-__pycache__/
-*.py[cod]
-
-# Testing
+# Test and coverage artifacts
 .pytest_cache/
 .coverage
+.coverage.*
 htmlcov/
 
-# IDE
-.vscode/
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
 
-# Logs
+# Logs and temporary files
 *.log
+*.tmp
+test_response.wav
 
-# OS files
+# Frontend
+node_modules/
+frontend/dist/
+
+# IDE and operating system
+.vscode/
+.idea/
 .DS_Store
 Thumbs.db
+
+# Generated multilingual evaluation results
+evaluation/results/
