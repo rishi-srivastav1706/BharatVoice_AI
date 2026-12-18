@@ -1004,7 +1004,7 @@ function App() {
           </div>
 
           <div className="brand-copy">
-            <h1>Bharatwise</h1>
+            <h1>BharatVoice</h1>
             <span>Multilingual AI</span>
           </div>
 
@@ -1218,7 +1218,7 @@ function App() {
               </select>
             </div>
 
-            <div className="profile-avatar" title="Bharatwise">
+            <div className="profile-avatar" title="BharatVoice">
               B
             </div>
           </div>
@@ -1238,7 +1238,7 @@ function App() {
               <div className="workspace-heading">
                 <div>
                   <div className="eyebrow">
-                    BHARATWISE AI WORKSPACE
+                    BHARATVOICE AI WORKSPACE
                   </div>
 
                   <h2>
@@ -1362,7 +1362,7 @@ function App() {
                         <div className="message-author">
                           {message.role === 'user'
                             ? 'You'
-                            : 'Bharatwise'}
+                            : 'BharatVoice'}
                         </div>
 
                         <p>{message.content}</p>
@@ -1377,7 +1377,7 @@ function App() {
                       </div>
 
                       <div>
-                        <strong>Bharatwise is thinking</strong>
+                        <strong>BharatVoice is thinking</strong>
 
                         <div className="thinking-dots">
                           <span />
@@ -1430,7 +1430,7 @@ function App() {
                     placeholder={
                       isVoiceRecording
                         ? 'Listening... speak now'
-                        : 'Message Bharatwise...'
+                        : 'Message BharatVoice...'
                     }
                     value={chatMessage}
                     onChange={(event) =>
@@ -1563,7 +1563,7 @@ function App() {
                 </div>
 
                 <p className="composer-disclaimer">
-                  Bharatwise can make mistakes. Verify important information.
+                  BharatVoice can make mistakes. Verify important information.
                 </p>
               </div>
             </section>
@@ -1833,7 +1833,7 @@ function App() {
                 <textarea
                   id="tts-text"
                   className="tts-textarea"
-                  placeholder="Type something you want Bharatwise to say..."
+                  placeholder="Type something you want BharatVoice to say..."
                   value={ttsText}
                   onChange={(event) =>
                     setTtsText(event.target.value)
@@ -1900,7 +1900,7 @@ function App() {
         ===================================== */}
 
         <footer className="app-footer">
-          <span>BHARATWISE AI</span>
+          <span>BHARATVOICE AI</span>
           <span>
             Multilingual voice intelligence for India
           </span>
